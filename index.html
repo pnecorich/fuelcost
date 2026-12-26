@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>FuelCost — Catatan BBM</title>
+  <meta name="description" content="Catat pengeluaran dan riwayat pembelian BBM berbasis kalender interaktif. Cepat, aman dengan PIN, dan mendukung mode offline." />
+  <meta name="theme-color" content="#090e1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FuelCost" />
+  <meta property="og:title" content="FuelCost — Catatan BBM" />
+  <meta property="og:description" content="Pencatat pengeluaran BBM berbasis kalender interaktif dengan sinkronisasi Google Sheets." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg: #090e1a;
+      --surface: #0f172a;
+      --surface-elev: #152038;
+      --surface-hover: #1c2b4a;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(56, 189, 248, 0.35);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-solid: #2563eb;
+      --accent-glow: rgba(56, 189, 248, 0.16);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.14);
+      --success: #10b981;
+      --warn: #f59e0b;
+      --radius: 16px;
+      --radius-sm: 12px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    body {
+      padding-bottom: env(safe-area-inset-bottom);
+      background-image: radial-gradient(600px circle at 80% -10%, rgba(37, 99, 235, 0.12), transparent 60%);
+    }
+
+    button, input, select { font-family: inherit; color: inherit; }
+
+    /* Top sync progress line */
+    #sync-bar {
+      position: fixed; top: 0; left: 0; height: 2px; width: 100%;
+      z-index: 120; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+    }
+    #sync-bar.active { opacity: 1; }
+    #sync-bar::after {
+      content: ''; position: absolute; left: -40%; top: 0; width: 40%; height: 100%;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      animation: barSlide 1.1s var(--ease-out) infinite;
+    }
+    @keyframes barSlide { to { left: 100%; } }
+
+    /* LOCK SCREEN */
+    #lock-screen {
+      position: fixed; inset: 0; z-index: 100;
+      background: radial-gradient(700px circle at 50% 0%, rgba(37, 99, 235, 0.16), var(--bg) 65%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px 20px;
+      transition: opacity 0.42s var(--ease-out), transform 0.42s var(--ease-out);
+    }
+    #lock-screen.unlocked {
+      opacity: 0; transform: translateY(-16px); pointer-events: none;
+    }
+    .lock-brand {
+      display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 28px;
+    }
+    .lock-logo {
+      width: 58px; height: 58px; border-radius: 16px;
+      display: grid; place-items: center;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+    }
+    .lock-logo img { width: 40px; height: 40px; }
+    .lock-brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .lock-brand p { font-size: 12.5px; color: var(--text-muted); }
+
+    .pin-dots {
+      display: flex; gap: 16px; margin-bottom: 12px;
+    }
+    .pin-dot {
+      width: 13px; height: 13px; border-radius: 50%;
+      border: 1.5px solid rgba(148, 163, 184, 0.45);
+      background: transparent;
+      transition: transform 0.18s var(--ease-out), background 0.18s, border-color 0.18s;
+    }
+    .pin-dot.filled {
+      background: var(--accent); border-color: var(--accent); transform: scale(1.15);
+    }
+    .pin-dots.verifying .pin-dot {
+      animation: dotPulse 0.9s infinite ease-in-out;
+    }
+    .pin-dots.verifying .pin-dot:nth-child(2) { animation-delay: 0.12s; }
+    .pin-dots.verifying .pin-dot:nth-child(3) { animation-delay: 0.24s; }
+    .pin-dots.verifying .pin-dot:nth-child(4) { animation-delay: 0.36s; }
+    @keyframes dotPulse {
+      0%, 100% { opacity: 0.45; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+    .pin-dots.error .pin-dot {
+      background: var(--danger); border-color: var(--danger);
+    }
+    .pin-dots.shake {
+      animation: microShake 0.34s ease-in-out;
+    }
+    @keyframes microShake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-7px); }
+      40%, 80% { transform: translateX(7px); }
+    }
+    .pin-status {
+      height: 18px; font-size: 12px; color: var(--danger); margin-bottom: 20px; text-align: center;
+    }
+
+    .keypad {
+      display: grid; grid-template-columns: repeat(3, 74px); gap: 14px;
+    }
+    .key-btn {
+      height: 62px; border-radius: 16px; border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.72);
+      font-size: 21px; font-weight: 600; cursor: pointer;
+      display: grid; place-items: center;
+      transition: transform 0.12s var(--ease-out), background 0.15s, border-color 0.15s;
+      user-select: none;
+    }
+    .key-btn:active { transform: scale(0.94); background: var(--surface-hover); border-color: var(--border-strong); }
+    .key-btn.ghost { background: transparent; border-color: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+    .key-btn.ghost:active { background: rgba(148, 163, 184, 0.08); }
+
+    /* APP LAYOUT */
+    #app {
+      max-width: 820px; margin: 0 auto;
+      padding: calc(14px + env(safe-area-inset-top)) 16px 32px;
+      opacity: 0; transform: translateY(10px);
+      transition: opacity 0.4s var(--ease-out), transform 0.4s var(--ease-out);
+    }
+    #app.ready { opacity: 1; transform: translateY(0); }
+
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 18px; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .brand-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    .net-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 500; color: var(--text-muted);
+      padding: 3px 8px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border);
+    }
+    .net-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+    .net-pill.offline .net-dot { background: var(--warn); }
+    .net-pill.syncing .net-dot { background: var(--accent); animation: dotPulse 1s infinite; }
+
+    .top-actions { display: flex; gap: 8px; }
+    .icon-btn {
+      width: 38px; height: 38px; border-radius: 11px;
+      border: 1px solid var(--border); background: var(--surface);
+      display: grid; place-items: center; cursor: pointer; color: var(--text-muted);
+      transition: transform 0.14s var(--ease-out), background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .icon-btn:active { transform: scale(0.94); }
+
+    /* STATS */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 13px;
+      transition: border-color 0.2s, transform 0.2s var(--ease-out);
+    }
+    .stat-card:hover { border-color: rgba(148, 163, 184, 0.26); transform: translateY(-1px); }
+    .stat-label { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; display: flex; align-items: center; gap: 5px; }
+    .stat-val { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-val.accent { color: var(--accent); }
+    @media (max-width: 520px) {
+      .stats-grid { grid-template-columns: 1.35fr 1fr 0.8fr; gap: 8px; }
+      .stat-card { padding: 12px 10px; }
+      .stat-val { font-size: 14.5px; }
+    }
+
+    /* CALENDAR CARD */
+    .cal-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; overflow: hidden;
+    }
+    .cal-header {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 8px;
+    }
+    .cal-month { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .cal-nav { display: flex; align-items: center; gap: 6px; }
+    .btn-sm {
+      height: 32px; padding: 0 11px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface-elev);
+      font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text);
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: background 0.15s, border-color 0.15s, transform 0.12s var(--ease-out);
+    }
+    .btn-sm:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+    .btn-sm:active { transform: scale(0.95); }
+
+    .weekdays {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 6px;
+    }
+    .weekdays div {
+      text-align: center; font-size: 11px; font-weight: 600; color: var(--text-dim); padding: 4px 0;
+    }
+
+    .cal-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
+      transition: opacity 0.22s var(--ease-out), transform 0.22s var(--ease-out);
+    }
+    .cal-grid.slide-left { opacity: 0; transform: translateX(-14px); }
+    .cal-grid.slide-right { opacity: 0; transform: translateX(14px); }
+
+    .day-cell {
+      aspect-ratio: 1 / 1.05; border-radius: 12px;
+      background: rgba(21, 32, 56, 0.55); border: 1px solid transparent;
+      padding: 6px 5px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      transition: transform 0.14s var(--ease-out), background 0.15s, border-color 0.15s;
+      position: relative;
+    }
+    .day-cell:hover { background: var(--surface-hover); border-color: var(--border); }
+    .day-cell:active { transform: scale(0.94); }
+    .day-cell.empty { background: transparent; border: none; pointer-events: none; }
+    .day-cell.today { border-color: var(--border-strong); background: rgba(56, 189, 248, 0.08); }
+    .day-cell.has-data { background: rgba(37, 99, 235, 0.12); border-color: rgba(56, 189, 248, 0.22); }
+    .day-num { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .day-cell.today .day-num { color: var(--accent); }
+    .day-meta {
+      display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%;
+    }
+    .day-dots { display: flex; gap: 3px; justify-content: center; flex-wrap: wrap; }
+    .day-dot { width: 5px; height: 5px; border-radius: 50%; }
+    .day-amt {
+      font-size: 9.5px; font-weight: 600; color: #bae6fd; line-height: 1;
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .pending-badge {
+      position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
+      border-radius: 50%; background: var(--warn);
+    }
+
+    /* FAB */
+    .fab {
+      position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom));
+      height: 48px; padding: 0 18px; border-radius: 99px;
+      background: var(--accent-solid); border: 1px solid rgba(255,255,255,0.12);
+      color: #fff; font-weight: 600; font-size: 13.5px;
+      display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+      box-shadow: 0 10px 26px rgba(37, 99, 235, 0.42);
+      transition: transform 0.16s var(--ease-out), background 0.15s;
+      z-index: 40;
+    }
+    .fab:hover { background: #1d4ed8; }
+    .fab:active { transform: scale(0.95); }
+
+    /* MODAL / BOTTOM SHEET */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 70;
+      background: rgba(2, 6, 23, 0.68); backdrop-filter: blur(5px);
+      display: flex; align-items: flex-end; justify-content: center;
+      opacity: 0; pointer-events: none; transition: opacity 0.24s var(--ease-out);
+    }
+    @media (min-width: 600px) {
+      .backdrop { align-items: center; padding: 20px; }
+    }
+    .backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .sheet {
+      width: 100%; max-width: 480px; max-height: 88vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 22px 22px 0 0; padding: 18px 18px calc(20px + env(safe-area-inset-bottom));
+      transform: translateY(20px); opacity: 0;
+      transition: transform 0.3s var(--ease-out), opacity 0.24s var(--ease-out);
+    }
+    @media (min-width: 600px) {
+      .sheet { border-radius: 20px; padding-bottom: 20px; transform: translateY(12px) scale(0.98); }
+    }
+    .backdrop.open .sheet { transform: translateY(0) scale(1); opacity: 1; }
+
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .sheet-title { font-size: 16px; font-weight: 700; }
+    .sheet-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Record item list */
+    .rec-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+    .rec-item {
+      background: var(--surface-elev); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      transition: opacity 0.25s var(--ease-out), transform 0.25s var(--ease-out), max-height 0.25s;
+      overflow: hidden;
+    }
+    .rec-item.removing { opacity: 0; transform: translateX(-14px) scale(0.97); }
+    .rec-left { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+    .rec-drop {
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      display: grid; place-items: center; background: rgba(56, 189, 248, 0.12);
+    }
+    .rec-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .rec-price { font-size: 15px; font-weight: 700; color: var(--text); margin-top: 1px; }
+    .rec-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+    .rec-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .tag-pending {
+      font-size: 10px; padding: 1px 6px; border-radius: 99px;
+      background: rgba(245, 158, 11, 0.16); color: var(--warn); font-weight: 500;
+    }
+
+    .empty-state {
+      text-align: center; padding: 26px 12px; color: var(--text-muted); font-size: 13px;
+    }
+
+    /* FORMS */
+    .field { margin-bottom: 13px; }
+    .field label {
+      display: flex; justify-content: space-between; font-size: 12px;
+      font-weight: 500; color: var(--text-muted); margin-bottom: 6px;
+    }
+    .input {
+      width: 100%; height: 42px; padding: 0 12px; border-radius: 11px;
+      background: var(--bg); border: 1px solid var(--border);
+      font-size: 14px; outline: none; transition: border-color 0.15s;
+    }
+    .input:focus { border-color: var(--accent); }
+    .input.big { height: 48px; font-size: 18px; font-weight: 700; color: var(--accent); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .fuel-pills {
+      display: flex; flex-wrap: wrap; gap: 8px;
+    }
+    .fuel-pill {
+      padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); font-size: 12.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s var(--ease-out);
+    }
+    .fuel-pill:active { transform: scale(0.96); }
+    .fuel-pill.active {
+      border-color: var(--accent); background: rgba(56, 189, 248, 0.12); color: #fff;
+    }
+    .fuel-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    .btn-primary {
+      width: 100%; height: 44px; border-radius: 12px; border: none;
+      background: var(--accent-solid); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      transition: background 0.15s, transform 0.12s var(--ease-out);
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-danger {
+      width: 100%; height: 42px; border-radius: 12px; border: none;
+      background: var(--danger); color: #fff; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.15s, transform 0.12s var(--ease-out);
+    }
+    .btn-danger:active { transform: scale(0.97); }
+    .btn-secondary {
+      width: 100%; height: 42px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface-elev);
+      color: var(--text); font-size: 13.5px; font-weight: 500; cursor: pointer;
+    }
+
+    /* Confirm delete dialog */
+    .confirm-box { max-width: 360px; text-align: center; }
+    .confirm-icon {
+      width: 48px; height: 48px; border-radius: 14px; margin: 0 auto 12px;
+      background: var(--danger-soft); color: var(--danger);
+      display: grid; place-items: center;
+    }
+    .confirm-box h3 { font-size: 16px; margin-bottom: 6px; }
+    .confirm-box p { font-size: 13px; color: var(--text-muted); margin-bottom: 18px; }
+
+    /* Settings tabs */
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: var(--bg); padding: 4px; border-radius: 11px; margin-bottom: 16px;
+    }
+    .tab-btn {
+      height: 32px; border-radius: 8px; border: none; background: transparent;
+      font-size: 12px; font-weight: 500; color: var(--text-muted); cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .tab-btn.active { background: var(--surface-elev); color: var(--text); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .fuel-edit-row {
+      display: grid; grid-template-columns: 1fr 100px 34px 34px; gap: 6px;
+      align-items: center; margin-bottom: 8px;
+    }
+    .color-inp {
+      width: 34px; height: 38px; padding: 2px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--bg); cursor: pointer;
+    }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px; border-radius: 12px; background: var(--surface-elev);
+      border: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .toggle-row strong { display: block; font-size: 13px; }
+    .toggle-row span { font-size: 11.5px; color: var(--text-muted); }
+
+    /* Switch */
+    .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; border-radius: 99px; background: #334155;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .slider::before {
+      content: ''; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+      border-radius: 50%; background: #fff; transition: transform 0.2s var(--ease-out);
+    }
+    .switch input:checked + .slider { background: var(--accent-solid); }
+    .switch input:checked + .slider::before { transform: translateX(18px); }
+
+    /* Toast */
+    #toast-wrap {
+      position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%;
+      transform: translateX(-50%); z-index: 150;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none; width: max-content; max-width: 90vw;
+    }
+    .toast {
+      background: #1e293b; border: 1px solid var(--border); color: var(--text);
+      padding: 10px 14px; border-radius: 12px; font-size: 12.5px; font-weight: 500;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.4);
+      display: flex; align-items: center; gap: 8px;
+      transform: translateY(-12px); opacity: 0;
+      transition: transform 0.28s var(--ease-out), opacity 0.24s var(--ease-out);
+    }
+    .toast.show { transform: translateY(0); opacity: 1; }
+    .toast.ok { border-color: rgba(16, 185, 129, 0.35); }
+    .toast.err { border-color: rgba(239, 68, 68, 0.4); }
+    .toast.warn { border-color: rgba(245, 158, 11, 0.4); }
+
+    svg.ic { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .btn-loading { opacity: 0.7; pointer-events: none; }
+  </style>
+</head>
+<body>
+
+  <div id="sync-bar"></div>
+  <div id="toast-wrap"></div>
+
+  <!-- LOCK SCREEN -->
+  <section id="lock-screen">
+    <div class="lock-brand">
+      <div class="lock-logo"><img src="./icon.svg" alt="FuelCost" /></div>
+      <h1>FuelCost</h1>
+      <p>Masukkan 4 digit PIN untuk membuka</p>
+    </div>
+    <div class="pin-dots" id="pin-dots">
+      <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+    </div>
+    <div class="pin-status" id="pin-status"></div>
+    <div class="keypad" id="keypad">
+      <button class="key-btn" data-key="1">1</button>
+      <button class="key-btn" data-key="2">2</button>
+      <button class="key-btn" data-key="3">3</button>
+      <button class="key-btn" data-key="4">4</button>
+      <button class="key-btn" data-key="5">5</button>
+      <button class="key-btn" data-key="6">6</button>
+      <button class="key-btn" data-key="7">7</button>
+      <button class="key-btn" data-key="8">8</button>
+      <button class="key-btn" data-key="9">9</button>
+      <button class="key-btn ghost" data-key="clear">Hapus</button>
+      <button class="key-btn" data-key="0">0</button>
+      <button class="key-btn ghost" data-key="del" aria-label="Backspace">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- MAIN APP -->
+  <main id="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" alt="FuelCost" />
+        <div>
+          <div class="brand-title">FuelCost</div>
+          <div class="net-pill" id="net-pill"><span class="net-dot"></span><span id="net-text">Tersinkron</span></div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btn-sync" title="Sinkronisasi">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9h-4m-5 9a9 9 0 0 1-9-9m9 9v-4m-9-5a9 9 0 0 1 9-9m-9 9h4m5-9v4"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-settings" title="Pengaturan">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">
+          <svg class="ic" style="width:13px;height:13px;color:var(--accent)" viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+          Total Bulan Ini
+        </div>
+        <div class="stat-val accent" id="stat-nominal">Rp 0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Liter</div>
+        <div class="stat-val" id="stat-liter">0 L</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Frekuensi</div>
+        <div class="stat-val" id="stat-count">0x</div>
+      </div>
+    </section>
+
+    <section class="cal-card">
+      <div class="cal-header">
+        <div class="cal-month" id="cal-month">Desember 2026</div>
+        <div class="cal-nav">
+          <button class="btn-sm" id="btn-today">Hari Ini</button>
+          <button class="icon-btn" style="width:32px;height:32px;border-radius:9px" id="btn-prev" aria-label="Bulan sebelumnya">
+            <svg class="ic" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button class="icon-btn" style="width:32px;height:32px;border-radius:9px" id="btn-next" aria-label="Bulan berikutnya">
+            <svg class="ic" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="weekdays">
+        <div>Min</div><div>Sen</div><div>Sel</div><div>Rab</div><div>Kam</div><div>Jum</div><div>Sab</div>
+      </div>
+      <div class="cal-grid" id="cal-grid"></div>
+    </section>
+  </main>
+
+  <button class="fab" id="btn-fab">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    Catat BBM
+  </button>
+
+  <!-- MODAL DAY DETAIL -->
+  <div class="backdrop" id="modal-day">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title" id="day-modal-title">Tanggal</div>
+          <div class="sheet-sub" id="day-modal-sub">0 catatan</div>
+        </div>
+        <button class="icon-btn" data-close="modal-day">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="rec-list" id="day-rec-list"></div>
+      <button class="btn-primary" id="btn-add-from-day">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        Tambah Catatan
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL ADD/EDIT FORM -->
+  <div class="backdrop" id="modal-form">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title" id="form-title">Catat Pembelian BBM</div>
+          <div class="sheet-sub">Fokus isi nominal Rupiah, liter dihitung otomatis</div>
+        </div>
+        <button class="icon-btn" data-close="modal-form">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="fuel-form">
+        <input type="hidden" id="f-id" />
+        <div class="field">
+          <label><span>Jenis BBM</span><span id="f-price-hint" style="color:var(--accent)"></span></label>
+          <div class="fuel-pills" id="f-fuel-pills"></div>
+        </div>
+        <div class="field">
+          <label for="f-nominal">Nominal (Rupiah)</label>
+          <input class="input big" type="number" inputmode="numeric" id="f-nominal" placeholder="Contoh: 30000" required />
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="f-tanggal">Tanggal</label>
+            <input class="input" type="date" id="f-tanggal" required />
+          </div>
+          <div class="field">
+            <label for="f-liter">Liter (Opsional)</label>
+            <input class="input" type="number" step="0.01" inputmode="decimal" id="f-liter" placeholder="Otomatis" />
+          </div>
+        </div>
+        <div class="field" id="wrap-odo">
+          <label for="f-odometer">Odometer / KM (Opsional)</label>
+          <input class="input" type="number" inputmode="numeric" id="f-odometer" placeholder="Contoh: 24500" />
+        </div>
+        <div class="field" id="wrap-catatan">
+          <label for="f-catatan">Catatan / SPBU (Opsional)</label>
+          <input class="input" type="text" id="f-catatan" placeholder="Contoh: SPBU Pertamina" />
+        </div>
+        <button type="submit" class="btn-primary" id="btn-save-rec">Simpan Catatan</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL DELETE CONFIRM -->
+  <div class="backdrop" id="modal-delete">
+    <div class="sheet confirm-box">
+      <div class="confirm-icon">
+        <svg class="ic" style="width:24px;height:24px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      </div>
+      <h3>Hapus Catatan Ini?</h3>
+      <p id="del-desc">Data yang dihapus akan disinkronkan ke Google Sheets.</p>
+      <div class="row-2">
+        <button class="btn-secondary" data-close="modal-delete">Batal</button>
+        <button class="btn-danger" id="btn-confirm-del">Ya, Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL SETTINGS -->
+  <div class="backdrop" id="modal-settings">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">Pengaturan</div>
+          <div class="sheet-sub">Semua perubahan tersimpan permanen di Sheets</div>
+        </div>
+        <button class="icon-btn" data-close="modal-settings">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="tab-fuels">Jenis BBM</button>
+        <button class="tab-btn" data-tab="tab-prefs">Tampilan</button>
+        <button class="tab-btn" data-tab="tab-pin">Keamanan PIN</button>
+      </div>
+
+      <div class="tab-pane active" id="tab-fuels">
+        <div id="settings-fuel-list"></div>
+        <button class="btn-secondary" id="btn-add-fuel" style="margin-bottom:10px">+ Tambah Jenis BBM</button>
+        <button class="btn-primary" id="btn-save-fuels">Simpan Daftar BBM</button>
+      </div>
+
+      <div class="tab-pane" id="tab-prefs">
+        <div class="toggle-row">
+          <div><strong>Tampilkan Odometer</strong><span>Kolom KM di form tambah/edit</span></div>
+          <label class="switch"><input type="checkbox" id="pref-odo" /><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><strong>Tampilkan Catatan SPBU</strong><span>Kolom teks opsional di form</span></div>
+          <label class="switch"><input type="checkbox" id="pref-catatan" /><span class="slider"></span></label>
+        </div>
+        <button class="btn-primary" id="btn-save-prefs">Simpan Preferensi</button>
+      </div>
+
+      <div class="tab-pane" id="tab-pin">
+        <form id="pin-form">
+          <div class="field">
+            <label for="p-old">PIN Lama</label>
+            <input class="input" type="password" inputmode="numeric" maxlength="4" id="p-old" placeholder="••••" required />
+          </div>
+          <div class="field">
+            <label for="p-new">PIN Baru (4 angka)</label>
+            <input class="input" type="password" inputmode="numeric" maxlength="4" id="p-new" placeholder="••••" required />
+          </div>
+          <div class="field">
+            <label for="p-confirm">Konfirmasi PIN Baru</label>
+            <input class="input" type="password" inputmode="numeric" maxlength="4" id="p-confirm" placeholder="••••" required />
+          </div>
+          <button type="submit" class="btn-primary" id="btn-save-pin">Perbarui PIN</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const API_URL = 'https://script.google.com/macros/s/AKfycbzb7t8SvdzUf9bqMNgIMe2vF0xhQA-ZnrjwsSplKWPbo-g7xScFdfvyPiXfwTvM0uOOQA/exec';
+  const LS_KEY = 'fuelcost_cache_v1';
+  const QUEUE_KEY = 'fuelcost_queue_v1';
+  const PIN_HASH_KEY = 'fuelcost_pin_ok';
+
+  const DEFAULT_FUELS = [
+    { id: 'bbm_1', nama: 'Pertalite', hargaPerLiter: 10000, warna: '#38bdf8' },
+    { id: 'bbm_2', nama: 'Pertamax', hargaPerLiter: 12950, warna: '#3b82f6' },
+    { id: 'bbm_3', nama: 'Pertamax Turbo', hargaPerLiter: 14000, warna: '#6366f1' },
+    { id: 'bbm_4', nama: 'Solar', hargaPerLiter: 6800, warna: '#f59e0b' },
+    { id: 'bbm_5', nama: 'Dexlite', hargaPerLiter: 13500, warna: '#10b981' }
+  ];
+
+  let state = {
+    records: [],
+    fuels: [...DEFAULT_FUELS],
+    prefs: { showOdometer: true, showCatatan: true },
+    queue: [],
+    viewYear: new Date().getFullYear(),
+    viewMonth: new Date().getMonth(),
+    selectedDate: todayStr(),
+    selectedFuel: 'Pertalite',
+    pinInput: '',
+    deleteTargetId: null
+  };
+
+  // Helpers
+  const $ = (id) => document.getElementById(id);
+  const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+  const rpShort = (n) => {
+    n = Number(n) || 0;
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'jt';
+    if (n >= 1000) return Math.round(n / 1000) + 'k';
+    return String(n);
+  };
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const MONTHS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+
+  function saveLocal() {
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      records: state.records, fuels: state.fuels, prefs: state.prefs
+    }));
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(state.queue));
+  }
+  function loadLocal() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if (c) {
+        state.records = c.records || [];
+        if (c.fuels && c.fuels.length) state.fuels = c.fuels;
+        if (c.prefs) state.prefs = c.prefs;
+      }
+      state.queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+    } catch {}
+  }
+
+  function toast(msg, type = 'ok') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = msg;
+    $('toast-wrap').appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), 260);
+    }, 2600);
+  }
+
+  function setNetStatus(mode, text) {
+    const pill = $('net-pill');
+    pill.className = 'net-pill' + (mode ? ' ' + mode : '');
+    $('net-text').textContent = text;
+    $('sync-bar').classList.toggle('active', mode === 'syncing');
+  }
+
+  async function apiPost(payload) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  }
+
+  async function syncAll(silent = false) {
+    if (!navigator.onLine) {
+      setNetStatus('offline', state.queue.length ? `Offline (${state.queue.length} antre)` : 'Mode Offline');
+      return;
+    }
+    setNetStatus('syncing', 'Menyinkronkan...');
+    try {
+      // Flush offline queue first
+      if (state.queue.length) {
+        const remaining = [];
+        for (const item of state.queue) {
+          try {
+            const r = await apiPost(item);
+            if (!r.ok) remaining.push(item);
+          } catch { remaining.push(item); }
+        }
+        state.queue = remaining;
+        state.records.forEach(r => delete r._pending);
+      }
+      // Pull fresh data
+      const res = await fetch(API_URL + '?action=sync&t=' + Date.now());
+      const data = await res.json();
+      if (data.ok) {
+        state.records = data.records || [];
+        if (data.fuels && data.fuels.length) state.fuels = data.fuels;
+        if (data.prefs) state.prefs = data.prefs;
+        saveLocal();
+        renderAll();
+        setNetStatus('', 'Tersinkron');
+        if (!silent) toast('Data tersinkron dengan Sheets');
+      } else {
+        setNetStatus('offline', 'Gagal sync');
+      }
+    } catch {
+      setNetStatus('offline', 'Mode Offline');
+    }
+  }
+
+  // LOCK SCREEN
+  function updatePinDots() {
+    const dots = document.querySelectorAll('#pin-dots .pin-dot');
+    dots.forEach((d, i) => d.classList.toggle('filled', i < state.pinInput.length));
+  }
+
+  async function submitPin() {
+    const dotsWrap = $('pin-dots');
+    dotsWrap.classList.add('verifying');
+    $('pin-status').textContent = '';
+
+    // Offline fallback check
+    if (!navigator.onLine) {
+      const cached = localStorage.getItem(PIN_HASH_KEY);
+      dotsWrap.classList.remove('verifying');
+      if (cached && cached === btoa(state.pinInput)) {
+        unlockApp();
+        setNetStatus('offline', 'Mode Offline');
+        return;
+      } else if (!cached && state.pinInput === '1234') {
+        unlockApp();
+        setNetStatus('offline', 'Mode Offline');
+        return;
+      }
+      pinError('PIN salah (Mode Offline)');
+      return;
+    }
+
+    try {
+      const data = await apiPost({ action: 'verifyPin', pin: state.pinInput });
+      dotsWrap.classList.remove('verifying');
+      if (data.ok && data.valid) {
+        localStorage.setItem(PIN_HASH_KEY, btoa(state.pinInput));
+        if (data.records) state.records = data.records;
+        if (data.fuels && data.fuels.length) state.fuels = data.fuels;
+        if (data.prefs) state.prefs = data.prefs;
+        saveLocal();
+        unlockApp();
+      } else {
+        pinError('PIN salah, coba lagi');
+      }
+    } catch {
+      dotsWrap.classList.remove('verifying');
+      const cached = localStorage.getItem(PIN_HASH_KEY);
+      if (cached && cached === btoa(state.pinInput)) {
+        unlockApp();
+        setNetStatus('offline', 'Mode Offline');
+      } else {
+        pinError('Gagal terhubung ke server');
+      }
+    }
+  }
+
+  function pinError(msg) {
+    const dotsWrap = $('pin-dots');
+    dotsWrap.classList.add('error', 'shake');
+    $('pin-status').textContent = msg;
+    if (navigator.vibrate) navigator.vibrate(140);
+    setTimeout(() => {
+      dotsWrap.classList.remove('error', 'shake');
+      state.pinInput = '';
+      updatePinDots();
+    }, 450);
+  }
+
+  function unlockApp() {
+    $('lock-screen').classList.add('unlocked');
+    $('app').classList.add('ready');
+    renderAll();
+    if (navigator.onLine && state.queue.length) syncAll(true);
+  }
+
+  $('keypad').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const key = btn.dataset.key;
+    if (key === 'clear') state.pinInput = '';
+    else if (key === 'del') state.pinInput = state.pinInput.slice(0, -1);
+    else if (state.pinInput.length < 4) state.pinInput += key;
+    updatePinDots();
+    if (state.pinInput.length === 4) submitPin();
+  });
+
+  // STATS ANIMATION
+  function animateNumber(el, target, formatFn) {
+    const start = 0;
+    const dur = 380;
+    const t0 = performance.now();
+    function tick(now) {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = formatFn(start + (target - start) * eased);
+      if (p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function renderStats() {
+    const prefix = `${state.viewYear}-${String(state.viewMonth + 1).padStart(2, '0')}`;
+    const list = state.records.filter(r => r.tanggal && r.tanggal.startsWith(prefix));
+    const totalNom = list.reduce((s, r) => s + (Number(r.nominal) || 0), 0);
+    const totalLit = list.reduce((s, r) => s + (Number(r.liter) || 0), 0);
+    animateNumber($('stat-nominal'), totalNom, v => rp(v));
+    animateNumber($('stat-liter'), totalLit, v => v.toFixed(1).replace(/\.0$/, '') + ' L');
+    $('stat-count').textContent = `${list.length}x`;
+  }
+
+  function fuelColor(name) {
+    const f = state.fuels.find(x => x.nama.toLowerCase() === String(name).toLowerCase());
+    return f ? f.warna : '#38bdf8';
+  }
+
+  // CALENDAR
+  function renderCalendar(dir = null) {
+    const grid = $('cal-grid');
+    $('cal-month').textContent = `${MONTHS[state.viewMonth]} ${state.viewYear}`;
+    const paint = () => {
+      grid.innerHTML = '';
+      const firstDay = new Date(state.viewYear, state.viewMonth, 1).getDay();
+      const daysInMonth = new Date(state.viewYear, state.viewMonth + 1, 0).getDate();
+      const tStr = todayStr();
+
+      for (let i = 0; i < firstDay; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'day-cell empty';
+        grid.appendChild(empty);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dStr = `${state.viewYear}-${String(state.viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const items = state.records.filter(r => r.tanggal === dStr);
+        const total = items.reduce((s, r) => s + (Number(r.nominal) || 0), 0);
+        const hasPending = items.some(r => r._pending);
+
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'day-cell' + (dStr === tStr ? ' today' : '') + (items.length ? ' has-data' : '');
+
+        const dotsHtml = items.slice(0, 3).map(r => `<span class="day-dot" style="background:${fuelColor(r.jenisBBM)}"></span>`).join('');
+        cell.innerHTML = `
+          ${hasPending ? '<span class="pending-badge" title="Menunggu sync"></span>' : ''}
+          <span class="day-num">${d}</span>
+          <div class="day-meta">
+            ${items.length ? `<div class="day-dots">${dotsHtml}</div><span class="day-amt">${rpShort(total)}</span>` : ''}
+          </div>
+        `;
+        cell.addEventListener('click', () => openDayModal(dStr));
+        grid.appendChild(cell);
+      }
+      renderStats();
+    };
+
+    if (dir) {
+      grid.classList.add(dir === 'next' ? 'slide-left' : 'slide-right');
+      setTimeout(() => {
+        paint();
+        grid.classList.remove('slide-left', 'slide-right');
+      }, 150);
+    } else {
+      paint();
+    }
+  }
+
+  function renderAll() {
+    renderCalendar();
+    applyPrefsUI();
+  }
+
+  function applyPrefsUI() {
+    $('wrap-odo').style.display = state.prefs.showOdometer ? 'block' : 'none';
+    $('wrap-catatan').style.display = state.prefs.showCatatan ? 'block' : 'none';
+  }
+
+  // MODALS
+  function openModal(id) { $(id).classList.add('open'); }
+  function closeModal(id) { $(id).classList.remove('open'); }
+  document.querySelectorAll('[data-close]').forEach(el => {
+    el.addEventListener('click', () => closeModal(el.dataset.close));
+  });
+  document.querySelectorAll('.backdrop').forEach(bd => {
+    bd.addEventListener('click', (e) => { if (e.target === bd) bd.classList.remove('open'); });
+  });
+
+  function formatIndoDate(str) {
+    const [y, m, d] = str.split('-').map(Number);
+    return `${d} ${MONTHS[m - 1]} ${y}`;
+  }
+
+  function openDayModal(dateStr) {
+    state.selectedDate = dateStr;
+    const items = state.records.filter(r => r.tanggal === dateStr);
+    $('day-modal-title').textContent = formatIndoDate(dateStr);
+    $('day-modal-sub').textContent = items.length ? `${items.length} catatan • ${rp(items.reduce((s, r) => s + r.nominal, 0))}` : 'Belum ada catatan';
+    const list = $('day-rec-list');
+    if (!items.length) {
+      list.innerHTML = '<div class="empty-state">Belum ada pembelian BBM di tanggal ini.</div>';
+    } else {
+      list.innerHTML = items.map(r => {
+        const col = fuelColor(r.jenisBBM);
+        const meta = [
+          r.liter ? `${r.liter} L` : '',
+          r.odometer ? `${Number(r.odometer).toLocaleString('id-ID')} km` : '',
+          r.catatan || ''
+        ].filter(Boolean).join(' • ');
+        return `
+          <div class="rec-item" id="rec-${r.id}">
+            <div class="rec-left">
+              <div class="rec-drop" style="background:${col}22;color:${col}">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+              </div>
+              <div>
+                <div class="rec-name">${r.jenisBBM} ${r._pending ? '<span class="tag-pending">Antre Sync</span>' : ''}</div>
+                <div class="rec-price">${rp(r.nominal)}</div>
+                ${meta ? `<div class="rec-meta">${meta}</div>` : ''}
+              </div>
+            </div>
+            <div class="rec-actions">
+              <button class="icon-btn" style="width:32px;height:32px;border-radius:9px" onclick="window.__editRec('${r.id}')" title="Edit">
+                <svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
+              <button class="icon-btn" style="width:32px;height:32px;border-radius:9px;color:var(--danger)" onclick="window.__askDel('${r.id}')" title="Hapus">
+                <svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    openModal('modal-day');
+  }
+
+  function renderFuelPills() {
+    const wrap = $('f-fuel-pills');
+    wrap.innerHTML = state.fuels.map(f => `
+      <button type="button" class="fuel-pill ${f.nama === state.selectedFuel ? 'active' : ''}" data-fuel="${f.nama}">
+        <span class="fuel-dot" style="background:${f.warna}"></span>${f.nama}
+      </button>
+    `).join('');
+    const active = state.fuels.find(f => f.nama === state.selectedFuel) || state.fuels[0];
+    if (active) {
+      state.selectedFuel = active.nama;
+      $('f-price-hint').textContent = `${rp(active.hargaPerLiter)}/L`;
+    }
+    wrap.querySelectorAll('.fuel-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.selectedFuel = btn.dataset.fuel;
+        renderFuelPills();
+        autoCalcLiter();
+      });
+    });
+  }
+
+  function autoCalcLiter() {
+    const nom = Number($('f-nominal').value);
+    const active = state.fuels.find(f => f.nama === state.selectedFuel);
+    if (nom > 0 && active && active.hargaPerLiter > 0) {
+      $('f-liter').value = (nom / active.hargaPerLiter).toFixed(2);
+    }
+  }
+  $('f-nominal').addEventListener('input', autoCalcLiter);
+
+  function openForm(rec = null) {
+    $('form-title').textContent = rec ? 'Edit Catatan BBM' : 'Catat Pembelian BBM';
+    $('f-id').value = rec ? rec.id : '';
+    $('f-tanggal').value = rec ? rec.tanggal : state.selectedDate;
+    $('f-nominal').value = rec ? rec.nominal : '';
+    $('f-liter').value = rec ? rec.liter : '';
+    $('f-odometer').value = rec ? rec.odometer : '';
+    $('f-catatan').value = rec ? rec.catatan : '';
+    state.selectedFuel = rec ? rec.jenisBBM : (state.fuels[0]?.nama || 'Pertalite');
+    renderFuelPills();
+    applyPrefsUI();
+    closeModal('modal-day');
+    openModal('modal-form');
+    setTimeout(() => $('f-nominal').focus(), 180);
+  }
+
+  window.__editRec = (id) => {
+    const rec = state.records.find(r => r.id === id);
+    if (rec) openForm(rec);
+  };
+  window.__askDel = (id) => {
+    state.deleteTargetId = id;
+    openModal('modal-delete');
+  };
+
+  $('btn-add-from-day').addEventListener('click', () => openForm(null));
+  $('btn-fab').addEventListener('click', () => { state.selectedDate = todayStr(); openForm(null); });
+
+  // SAVE RECORD (Optimistic + Offline Queue)
+  $('fuel-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('f-id').value || ('fc_' + Date.now());
+    const isEdit = Boolean($('f-id').value);
+    const record = {
+      id,
+      tanggal: $('f-tanggal').value,
+      jenisBBM: state.selectedFuel,
+      nominal: Number($('f-nominal').value) || 0,
+      liter: $('f-liter').value !== '' ? Number($('f-liter').value) : '',
+      odometer: $('f-odometer').value !== '' ? Number($('f-odometer').value) : '',
+      catatan: $('f-catatan').value.trim(),
+      createdAt: new Date().toISOString()
+    };
+
+    if (isEdit) {
+      const idx = state.records.findIndex(r => r.id === id);
+      if (idx > -1) state.records[idx] = { ...record };
+    } else {
+      state.records.push({ ...record });
+    }
+    closeModal('modal-form');
+    renderCalendar();
+
+    const payload = { action: isEdit ? 'updateRecord' : 'addRecord', record };
+    if (!navigator.onLine) {
+      const r = state.records.find(x => x.id === id);
+      if (r) r._pending = true;
+      state.queue.push(payload);
+      saveLocal();
+      renderCalendar();
+      setNetStatus('offline', `Offline (${state.queue.length} antre)`);
+      toast('Disimpan lokal, akan sync saat online', 'warn');
+      return;
+    }
+
+    setNetStatus('syncing', 'Menyimpan...');
+    try {
+      const res = await apiPost(payload);
+      if (res.ok) {
+        saveLocal();
+        setNetStatus('', 'Tersinkron');
+        toast(isEdit ? 'Catatan diperbarui' : 'Catatan ditambahkan');
+      } else {
+        throw new Error(res.error);
+      }
+    } catch {
+      const r = state.records.find(x => x.id === id);
+      if (r) r._pending = true;
+      state.queue.push(payload);
+      saveLocal();
+      renderCalendar();
+      setNetStatus('offline', `Offline (${state.queue.length} antre)`);
+      toast('Koneksi terputus, disimpan di antrean', 'warn');
+    }
+  });
+
+  // DELETE RECORD
+  $('btn-confirm-del').addEventListener('click', async () => {
+    const id = state.deleteTargetId;
+    if (!id) return;
+    const btn = $('btn-confirm-del');
+    btn.classList.add('btn-loading');
+    btn.textContent = 'Menghapus...';
+
+    const el = document.getElementById('rec-' + id);
+    if (el) el.classList.add('removing');
+
+    setTimeout(async () => {
+      state.records = state.records.filter(r => r.id !== id);
+      closeModal('modal-delete');
+      btn.classList.remove('btn-loading');
+      btn.textContent = 'Ya, Hapus';
+      renderCalendar();
+      openDayModal(state.selectedDate);
+
+      const payload = { action: 'deleteRecord', id };
+      if (!navigator.onLine) {
+        state.queue.push(payload);
+        saveLocal();
+        toast('Dihapus lokal, akan sync saat online', 'warn');
+        return;
+      }
+      setNetStatus('syncing', 'Menghapus...');
+      try {
+        await apiPost(payload);
+        saveLocal();
+        setNetStatus('', 'Tersinkron');
+        toast('Catatan dihapus');
+      } catch {
+        state.queue.push(payload);
+        saveLocal();
+        setNetStatus('offline', 'Mode Offline');
+        toast('Gagal sync hapus, masuk antrean', 'warn');
+      }
+    }, 240);
+  });
+
+  // SETTINGS
+  function renderSettingsFuels() {
+    const wrap = $('settings-fuel-list');
+    wrap.innerHTML = state.fuels.map((f, i) => `
+      <div class="fuel-edit-row" data-idx="${i}">
+        <input class="input" style="height:38px" value="${f.nama}" placeholder="Nama BBM" data-f="nama" />
+        <input class="input" style="height:38px" type="number" value="${f.hargaPerLiter}" placeholder="Harga/L" data-f="harga" />
+        <input class="color-inp" type="color" value="${f.warna}" data-f="warna" />
+        <button type="button" class="icon-btn" style="width:34px;height:38px;color:var(--danger)" data-del="${i}">
+          <svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    `).join('');
+    wrap.querySelectorAll('[data-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (state.fuels.length <= 1) return toast('Minimal 1 jenis BBM', 'err');
+        state.fuels.splice(Number(btn.dataset.del), 1);
+        renderSettingsFuels();
+      });
+    });
+  }
+
+  $('btn-add-fuel').addEventListener('click', () => {
+    state.fuels.push({ id: 'bbm_' + Date.now(), nama: 'BBM Baru', hargaPerLiter: 10000, warna: '#38bdf8' });
+    renderSettingsFuels();
+  });
+
+  $('btn-save-fuels').addEventListener('click', async () => {
+    const rows = document.querySelectorAll('#settings-fuel-list .fuel-edit-row');
+    const updated = [];
+    rows.forEach((row, i) => {
+      const nama = row.querySelector('[data-f="nama"]').value.trim();
+      const hargaPerLiter = Number(row.querySelector('[data-f="harga"]').value) || 0;
+      const warna = row.querySelector('[data-f="warna"]').value;
+      if (nama) updated.push({ id: state.fuels[i]?.id || ('bbm_' + Date.now() + i), nama, hargaPerLiter, warna });
+    });
+    if (!updated.length) return toast('Daftar BBM tidak boleh kosong', 'err');
+    state.fuels = updated;
+    saveLocal();
+    renderCalendar();
+    setNetStatus('syncing', 'Menyimpan...');
+    try {
+      await apiPost({ action: 'saveFuels', fuels: updated });
+      setNetStatus('', 'Tersinkron');
+      toast('Daftar BBM tersimpan');
+    } catch {
+      setNetStatus('offline', 'Mode Offline');
+      toast('Tersimpan lokal (offline)', 'warn');
+    }
+  });
+
+  $('btn-save-prefs').addEventListener('click', async () => {
+    state.prefs = { showOdometer: $('pref-odo').checked, showCatatan: $('pref-catatan').checked };
+    saveLocal();
+    applyPrefsUI();
+    try {
+      await apiPost({ action: 'savePrefs', prefs: state.prefs });
+      toast('Preferensi disimpan');
+    } catch {
+      toast('Tersimpan lokal (offline)', 'warn');
+    }
+  });
+
+  $('pin-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const oldPin = $('p-old').value;
+    const newPin = $('p-new').value;
+    const confirm = $('p-confirm').value;
+    if (!/^\d{4}$/.test(newPin)) return toast('PIN baru harus 4 angka', 'err');
+    if (newPin !== confirm) return toast('Konfirmasi PIN tidak cocok', 'err');
+    if (!navigator.onLine) return toast('Harus online untuk ganti PIN', 'warn');
+    setNetStatus('syncing', 'Mengubah PIN...');
+    try {
+      const res = await apiPost({ action: 'changePin', oldPin, newPin });
+      if (res.ok) {
+        localStorage.setItem(PIN_HASH_KEY, btoa(newPin));
+        $('pin-form').reset();
+        setNetStatus('', 'Tersinkron');
+        toast('PIN berhasil diperbarui');
+      } else {
+        setNetStatus('', 'Tersinkron');
+        toast(res.error || 'Gagal mengubah PIN', 'err');
+      }
+    } catch {
+      setNetStatus('offline', 'Mode Offline');
+      toast('Gagal terhubung ke server', 'err');
+    }
+  });
+
+  $('btn-settings').addEventListener('click', () => {
+    renderSettingsFuels();
+    $('pref-odo').checked = state.prefs.showOdometer;
+    $('pref-catatan').checked = state.prefs.showCatatan;
+    openModal('modal-settings');
+  });
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      $(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // NAVIGATION & SYNC EVENTS
+  $('btn-prev').addEventListener('click', () => {
+    state.viewMonth--;
+    if (state.viewMonth < 0) { state.viewMonth = 11; state.viewYear--; }
+    renderCalendar('prev');
+  });
+  $('btn-next').addEventListener('click', () => {
+    state.viewMonth++;
+    if (state.viewMonth > 11) { state.viewMonth = 0; state.viewYear++; }
+    renderCalendar('next');
+  });
+  $('btn-today').addEventListener('click', () => {
+    const d = new Date();
+    state.viewYear = d.getFullYear();
+    state.viewMonth = d.getMonth();
+    renderCalendar('next');
+  });
+  $('btn-sync').addEventListener('click', () => syncAll(false));
+
+  window.addEventListener('online', () => syncAll(false));
+  window.addEventListener('offline', () => setNetStatus('offline', 'Mode Offline'));
+
+  // Init
+  loadLocal();
+  if (!navigator.onLine) setNetStatus('offline', 'Mode Offline');
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
